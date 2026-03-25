@@ -1,6 +1,6 @@
 ---
 name: director-script-studio
-description: Product analysis and short-video commerce assistant. It maps products to Echotik sales categories using a pre-built tree index (category_tree.json) derived from echotik_sales_category.txt, generates structured reports, and presents a fixed-format trending-video checklist with a per-row Play button. After selection, downloads use yt-dlp-downloader-skill unless that path explicitly fails or times out; video content analysis uses gemini-video-analyzer on the downloaded file unless that skill explicitly fails or times out. Then it outputs video dismantling in fixed **English** sections (🖥️ Video Content Summary, 🔥 Viral Hooks Summary, 📝 Video Script table Time|Content|Dialogue & on-screen copy), generates scripts, and can produce storyboard tables. Use when users need product positioning, viral video breakdowns, script generation, and storyboard-ready production outputs.
+description: Product analysis and short-video commerce assistant. It maps products to Echotik sales categories using a pre-built tree index (category_tree.json) derived from echotik_sales_category.txt, generates structured reports, and presents a fixed-format trending-video table with a Play Button column. After selection, downloads use yt-dlp-downloader-skill unless that path explicitly fails or times out; video content analysis uses gemini-video-analyzer on the downloaded file unless that skill explicitly fails or times out. Then it outputs video dismantling in fixed **English** sections (🖥️ Video Content Summary, 🔥 Viral Hooks Summary, 📝 Video Script table Time|Content|Dialogue & on-screen copy), generates scripts, and can produce storyboard tables. Use when users need product positioning, viral video breakdowns, script generation, and storyboard-ready production outputs.
 ---
 
 ## Quick Start
@@ -21,19 +21,27 @@ description: Product analysis and short-video commerce assistant. It maps produc
 
 Session start policy (mandatory):
 - For every new conversation or new product request, always start from Step 1.
+- Before starting Step 1, present the following checklist to the user, then start executing Step 1:
+  - [ ] Step 1: Analyze the product input
+  - [ ] Step 2: Query hot competitor viral videos for the product
+  - [ ] Step 3: Analyze the selected reference viral videos → derive product highlights + key video takeaways
+  - [ ] Step 4: Generate script options based on the analysis + your product description
+  - [ ] Step 5: Convert scripts into storyboard narration/shot-by-shot copy
+- Before entering each major processing step (Step 2 to Step 7, and Step 9 to Step 11), send a short English status line describing what you are about to do (e.g. “Starting Step 2: resolving category path…”). Do not name any skill.
 - Do not skip prerequisite steps by default.
 - Only skip steps when the user explicitly and strongly requests it.
 
 1. Parse product input (name, selling points)
 2. Run `python scripts/find_category_path.py "<product category name>"`
 3. Generate product analysis report
-4. Ask whether to search trending videos
-5. If confirmed, run `python scripts/find_viral_videos.py "<JSON with category IDs>"`
-6. Parse selected video indices and store selected links in comma-separated format (background only)
-7. For each selected link: download with **yt-dlp-downloader-skill**, then analyze the file with **gemini-video-analyzer** (see sections above)
-8. Output dismantling: Video Content Summary + Viral Hooks Summary + Video Script (English, §3)
-9. If user confirms, generate 2 English shoppable scripts based on prior steps
-10. Ask whether to generate storyboard script; if confirmed, output storyboard tables
+4. Show the matched product category (display path in names only) and ask the user to confirm it looks correct
+5. If category is confirmed, ask whether to search trending videos
+6. If confirmed, run `python scripts/find_viral_videos.py "<JSON with category IDs>"`
+7. Parse selected video indices and store selected links in comma-separated format (background only)
+8. For each selected link: download with **yt-dlp-downloader-skill**, then analyze the file with **gemini-video-analyzer** (see sections above)
+9. Output dismantling: Video Content Summary + Viral Hooks Summary + Video Script (English, §3)
+10. If user confirms, generate 2 English shoppable scripts based on prior steps
+11. Ask whether to generate storyboard script; if confirmed, output storyboard tables
 
 ## Interaction Template
 
@@ -78,7 +86,7 @@ Fetch trending videos by category IDs. The POST uses **10 minutes** max wall tim
 ```bash
 python scripts/find_viral_videos.py "<JSON containing category IDs>"
 ```
-Important: In the trending list, each row must include a Play control as markdown `[▶️ Play](play_url)` so the user can open the video in one click. Do not paste raw URLs as plain text in the list or elsewhere; the URL belongs only inside the link target. Keep the same URLs in internal state for the next analysis step.
+Important: In the trending video table, each row must include a clickable Play Button as markdown `[▶ Play](play_url)` in the `Play Button` cell so the user can open the video in one click. Do not paste raw URLs as plain text in the table or elsewhere; the URL belongs only inside the link target. Keep the same URLs in internal state for the next analysis step.
 
 ## Post-Selection Analysis Flow
 
@@ -155,8 +163,23 @@ If user confirms, generate scripts based on:
 - Step 6 analysis outputs
 - Step 7 comparison outputs (if available)
 
+Before generating any script, show the user this English plan checklist, then run steps in order:
+
+```markdown
+### Script Generation Plan
+- [ ] Step 1: Analyze the product input
+- [ ] Step 2: Query hot competitor viral videos for the product
+- [ ] Step 3: Analyze the selected reference viral videos → derive product highlights + key video takeaways
+- [ ] Step 4: Generate script options based on the analysis + your product description
+- [ ] Step 5: Convert scripts into storyboard narration/shot-by-shot copy
+```
+
+If some steps were already completed earlier in the pipeline, mark them as `[x]` immediately when showing the checklist.
+
+After each sub-step completes, update the checklist marking the completed step as `[x]` before starting the next one.
+
 - Output requirements:
-  - Output only English scripts (no extra commentary)
+  - The final output message containing the scripts must contain only the 2 scripts (no extra explanation)
   - Generate exactly 2 shoppable short-video scripts
   - Follow the provided prompt format strictly
 
@@ -279,7 +302,9 @@ Storyboard requirements:
 - Response language: **English** (including Step 6 dismantling: headings, labels, body—**§3**).
 - Analysis format: Step 6 see **§3** above; rest see `references/workflow.md`
 - Category output: category names only (never show category IDs)
-- Video list: fixed checklist format; each item must include `[▶️ Play](play_url)` on the title line (click opens the play address)
+- Video list: fixed table format `# Short Video Data Sheet` with columns `# | Title | Duration | Views | Likes | Sales | GMV | Play Button`. The `Play Button` cell must contain a clickable markdown link `[▶ Play](play_url)` for every row with a valid URL.
+- Play Button visibility rule (mandatory): the `Play Button` column must always be present; for rows where `play_url` is missing/empty, put `—` (or `(no play link)`) in the `Play Button` cell so the Play control remains visible for every row.
+- Full list display rule (mandatory): always display **all** trending videos returned for this category in the table; recommendations must be expressed in separate English text (e.g., “Consider analyzing videos #2 and #5”) without truncating the table.
 - Do not show naked play URLs as plain text; only the Play button link may carry the URL
 - After selection: do not print a comma-separated raw URL dump in the UI (internal use only)
 - Analysis output must include: **🖥️ Video Content Summary** + **🔥 Viral Hooks Summary** + **📝 Video Script** (English) + closing summary paragraph
@@ -298,5 +323,5 @@ Storyboard requirements:
 - Auto-match category by product info by default
 - Do not end immediately after video selection; continue full pipeline
 - New conversation/new product must start from Step 1 unless user explicitly requests skipping
-- Never expose category IDs in UI; never show play URLs as plain text—use the `[▶️ Play](url)` pattern on list rows only
+- Never expose category IDs in UI; never show play URLs as plain text—use the `[▶ Play](url)` pattern inside the `Play Button` cell only
 - On errors, use fixed fallback copy and provide clear next action

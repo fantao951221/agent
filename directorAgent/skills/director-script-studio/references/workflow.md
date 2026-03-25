@@ -21,6 +21,13 @@
 
 ### Session Start Rule (Mandatory)
 - For every new conversation or new product request, start from Step 1.
+- Before starting Step 1, present the following checklist to the user, then start executing Step 1:
+  - [ ] Step 1: Analyze the product input
+  - [ ] Step 2: Query hot competitor viral videos for the product
+  - [ ] Step 3: Analyze the selected reference viral videos → derive product highlights + key video takeaways
+  - [ ] Step 4: Generate script options based on the analysis + your product description
+  - [ ] Step 5: Convert scripts into storyboard narration/shot-by-shot copy
+- Before entering each major step (Steps 2 to 7, and Steps 9 to 11), send a short English status line describing what you are about to do (e.g. “Starting Step 2: resolving category path…”). Do not name any skill.
 - Do not skip earlier steps by default.
 - Only skip when the user explicitly and strongly asks to skip.
 
@@ -97,9 +104,20 @@ python scripts/find_category_path.py "<product category name>"
 - 🔥 **{point_3}**: {description}
 ```
 
+### Category Confirmation (mandatory)
+- After Step 2 matching and after rendering this product analysis report, ask the user to confirm the matched category.
+- Show only the category *names* (the matched `LEVEL_1 > LEVEL_2 > LEVEL_3` display path), never category IDs.
+- Ask (English, user-facing):
+  `Does this matched product category look correct? Reply "Yes" to continue to trending video search. If not, share more specific product details (exact type, key function/features, and/or intended use) and I will re-run category matching immediately.`
+- If the user says it does not look correct, rerun Step 2 and Step 4 (category matching + product analysis report) until the user confirms.
+
 ---
 
 ## Step 5: Trending Video Search and Display
+
+### Entry requirement (mandatory)
+- Step 5 must only start after the user confirms the matched product category from Step 4.
+- If the category is not correct, ask for more specific product details and rerun Step 2 + Step 4 for an updated category match; do not proceed to trending video search.
 
 ### Timeout (mandatory)
 - **Viral list API** (`find_viral_videos.py`): allow up to **10 minutes (600 seconds)** for the HTTP request (`curl --max-time 600` and matching `subprocess` timeout). Tell the user the query can take a while; use the minute-heartbeat rule if the UI run spans more than ~60s waiting on this call.
@@ -111,24 +129,32 @@ python scripts/find_viral_videos.py '{"firstCategoryId":"...","secondCategoryId"
 
 ### Fixed Display Format (UI)
 
-Every trending video row must use this exact shape. The Play control is mandatory: use markdown `[▶️ Play](play_url)` on the same line as the title so clicking opens the video (no naked URL in the visible text).
+Every trending video list must use this exact table format. The Play control is mandatory: the `Play Button` cell must contain a markdown link like `[▶ Play](play_url)` so clicking opens the video (no naked URL in the visible text).
+
+Full list display rule (mandatory):
+- Always display **all** trending videos returned by `find_viral_videos.py` in the table. Do not truncate/filter the table just because you recommend some items.
+- If you want to recommend which items to analyze, reference the corresponding `#` numbers in separate English text after the table; the full table must remain unchanged.
+
+Play Button visibility rule (mandatory):
+- The table must always include the `Play Button` column.
+- For rows where `play_url` is missing/empty, put `—` (or `(no play link)`) in the `Play Button` cell so the Play Button control is still visible for every row.
 
 ```markdown
-- [ ] **1. Video Title** [▶️ Play](https://example.com/watch)
-  - **Views**: 1,234,567
-  - **Likes**: 56,789
-  - **Sales**: 1,234
-  - **GMV**: ¥123,456.78
+# Short Video Data Sheet
+
+| # | Title | Duration | Views | Likes | Sales | GMV | Play Button |
+|----|-----|-----|-----|-----|-----|-----|-----|
+| 1 | 🔥🔥Earbuds works great Highly recommend this Ai wireless… | 00:45 | 53.6M | 164K | 60,745 | ¥1.22M | [▶ Play](https://example.com/watch) |
 ```
 
-If a video has no play URL, use `(no play link)` as plain text instead of an empty link.
+If a video has no play URL, use `(no play link)` or `—` as plain text in the `Play Button` cell.
 
 ### Link Rule
 - Store each `play_url` internally for download and analysis after the user picks indices.
-- In the list UI, expose the URL only inside `[▶️ Play](play_url)`—never paste the raw URL as standalone text in the message body.
+- In the list UI, expose the URL only inside `[▶ Play](play_url)`—never paste the raw URL as standalone text in the message body.
 
 ### Follow-up Prompt
-`Reply with the video numbers you want analyzed, separated by commas (for example: 1,3,5). If you do not want analysis, reply "No".`
+`Reply with the video numbers from the # column you want analyzed, separated by commas (for example: 1,3,5). If you do not want analysis, reply "No".`
 
 ---
 
@@ -239,8 +265,24 @@ After analysis, ask:
 - Step 6 analysis results
 - Step 7 comparison/recommendation (if any)
 
+### Script Generation Plan (mandatory)
+Before generating any scripts, show this English checklist to the user:
+
+```markdown
+### Script Generation Plan
+- [ ] Step 1: Analyze the product input
+- [ ] Step 2: Query hot competitor viral videos for the product
+- [ ] Step 3: Analyze the selected reference viral videos → derive product highlights + key video takeaways
+- [ ] Step 4: Generate script options based on the analysis + your product description
+- [ ] Step 5: Convert scripts into storyboard narration/shot-by-shot copy
+```
+
+Then run steps in order. After each step completes, update the checklist by marking the completed step as `[x]` (leave the rest as `[ ]`) before starting the next step.
+
+The final script output message must contain only the 2 scripts (no extra explanation).
+
 ### Output Rules
-- Output English scripts only (no extra explanation)
+- The final script output message must contain only the 2 scripts (no extra explanation)
 - Generate exactly 2 shoppable scripts
 - Follow this prompt format:
 
@@ -363,8 +405,8 @@ Fallback constraints:
 2. Follow the workflow order unless user explicitly requests step skipping.
 3. Show category names only; never show category IDs.
 4. Category resolution must read **`references/category_tree.json`** (rebuild with `python scripts/build_category_tree.py` when `echotik_sales_category.txt` changes).
-5. Trending list must include `[▶️ Play](play_url)` per row; do not show naked play URLs as plain text; keep URLs in internal state for the analysis step.
-6. Trending video list must keep the fixed checklist format (checkbox + title + Play link + metrics).
+5. Trending list must include a clickable Play Button markdown link `[▶ Play](play_url)` for every row with a valid URL; do not show naked play URLs as plain text; keep URLs in internal state for the analysis step.
+6. Trending video list must keep the fixed table format `# Short Video Data Sheet` with columns `# | Title | Duration | Views | Likes | Sales | GMV | Play Button`.
 7. If 2+ videos are analyzed, include comparison table and recommendation.
 8. Script generation must output exactly 2 English shoppable scripts only.
 9. Storyboard generation must be table-based with required fields.

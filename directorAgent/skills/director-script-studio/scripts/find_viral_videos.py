@@ -5,8 +5,104 @@ import subprocess
 # Total time allowed for the trending-video-by-category HTTP request (curl + network).
 VIRAL_QUERY_TIMEOUT_SEC = 600
 
+
+def _format_compact_number(value) -> str:
+    """
+    Format large numbers into compact strings used by the UI table.
+    Examples:
+      164000 -> 164K
+      53600000 -> 53.6M
+      1234 -> 1,234
+    """
+    try:
+        if value is None:
+            return "—"
+        n = float(value)
+    except (TypeError, ValueError):
+        return "—"
+
+    if n >= 1e9:
+        return f"{n / 1e9:.1f}B"
+    if n >= 1e6:
+        return f"{n / 1e6:.1f}M"
+    if n >= 1e3:
+        return f"{int(round(n / 1e3))}K"
+    return f"{int(n):,}"
+
+
+def _format_sales(value) -> str:
+    try:
+        if value is None:
+            return "—"
+        return f"{int(value):,}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _format_gmv(value) -> str:
+    """
+    Format GMV amount like:
+      1220000 -> ¥1.22M
+      12345 -> ¥12,345.00
+    """
+    try:
+        if value is None:
+            return "—"
+        n = float(value)
+    except (TypeError, ValueError):
+        return "—"
+
+    if n >= 1e6:
+        return f"¥{n / 1e6:.2f}M"
+    if n >= 1e3:
+        return f"¥{n / 1e3:.1f}K"
+    return f"¥{n:,.2f}"
+
+
+def _format_duration(video: dict) -> str:
+    """
+    Try to extract a duration string from common API fields.
+    Outputs mm:ss (e.g. 00:45) when possible.
+    """
+    candidate_keys = [
+        "video_duration",
+        "duration",
+        "video_duration_sec",
+        "video_length_sec",
+        "video_length",
+        "video_time",
+        "video_time_length",
+    ]
+
+    for k in candidate_keys:
+        if k in video:
+            v = video.get(k)
+            if v is None or v == "":
+                continue
+            # If already formatted like 00:45, keep it.
+            if isinstance(v, str):
+                s = v.strip()
+                if ":" in s:
+                    # Keep HH:MM:SS / MM:SS as-is.
+                    return s
+                if s.isdigit():
+                    sec = int(s)
+                else:
+                    continue
+            else:
+                try:
+                    sec = int(float(v))
+                except (TypeError, ValueError):
+                    continue
+
+            mm = sec // 60
+            ss = sec % 60
+            return f"{mm:02d}:{ss:02d}"
+
+    return "—"
+
 def fetch_viral_videos(category_json_str):
-    """Fetches viral videos and formats them with checkboxes and play buttons."""
+    """Fetches viral videos and formats them into the required table UI."""
     sys.stdout.reconfigure(encoding='utf-8')
     
     try:
@@ -54,20 +150,29 @@ def fetch_viral_videos(category_json_str):
         data = json.loads(process.stdout)
 
         if data.get('code') == 'C00001' and 'resultMap' in data and data['resultMap']:
-            output = "Trending videos in this category:\n\n"
-            for i, video in enumerate(data['resultMap'], 1):
-                title = video.get('video_desc', 'Untitled').strip()
-                link = video.get('play_addr')
-                play_button = f"[▶️ Play]({link})" if link and link.strip() else "(no play link)"
+            output = "# Short Video Data Sheet\n\n"
+            output += "| # | Title | Duration | Views | Likes | Sales | GMV | Play Button |\n"
+            output += "|----|-----|-----|-----|-----|-----|-----|-----|\n"
 
-                output += f"- [ ] **{i}. {title}** {play_button}\n"
-                output += f"  - **Views**: {video.get('total_views_cnt', 0):,}\n"
-                output += f"  - **Likes**: {video.get('total_digg_cnt', 0):,}\n"
-                output += f"  - **Sales**: {video.get('total_video_sale_cnt', 0):,}\n"
-                gmv = video.get('total_video_sale_gmv_amt', 0)
-                if gmv:
-                    output += f"  - **GMV**: ¥{gmv:,.2f}\n"
-                output += "\n"
+            for i, video in enumerate(data['resultMap'], 1):
+                raw_title = video.get('video_desc', 'Untitled')
+                title = str(raw_title).strip().replace('|', '／').replace('\n', ' ')
+                # Keep the table readable; match the example style with an ellipsis.
+                if len(title) > 80:
+                    title = title[:79].rstrip() + '…'
+                duration = _format_duration(video)
+
+                views = _format_compact_number(video.get('total_views_cnt'))
+                likes = _format_compact_number(video.get('total_digg_cnt'))
+                sales = _format_sales(video.get('total_video_sale_cnt'))
+                gmv = _format_gmv(video.get('total_video_sale_gmv_amt'))
+
+                link = video.get('play_addr')
+                play_cell = f"[▶ Play]({link})" if link and str(link).strip() else "—"
+
+                output += (
+                    f"| {i} | {title} | {duration} | {views} | {likes} | {sales} | {gmv} | {play_cell} |\n"
+                )
             return output
         else:
             return f"API succeeded but no videos were returned."
